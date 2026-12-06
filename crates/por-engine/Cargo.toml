@@ -1,0 +1,12 @@
+[package]
+name = "por-engine"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+por-data = { path = "../por-data" }
+por-pob = { path = "../por-pob" }
+regex.workspace = true
+serde.workspace = true
+thiserror.workspace = true

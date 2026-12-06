@@ -1,0 +1,19 @@
+[package]
+name = "por-bot"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "por-bot"
+path = "src/main.rs"
+
+[dependencies]
+poise.workspace = true
+por-data = { path = "../por-data" }
+por-engine = { path = "../por-engine" }
+por-pob = { path = "../por-pob" }
+serenity.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true

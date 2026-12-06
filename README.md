@@ -94,6 +94,17 @@ Skill gems resolve by name, including tier-less aliases for PoE2's tiered suppor
 
 `ArtRef::url(base_url, ImageFormat::{Png, Webp})` builds image URLs. The bot uses PNG from RePoE by default; the web UI uses WebP through its own `/img` cache. Set `POR_IMAGE_BASE_URL` to point either one at your own mirror (e.g. the bot at `https://your-por-web/img`).
 
+## Parity with Path of Building
+
+The engine is checked against PathOfBuilding-PoE2's own source in `crates/por-engine/tests/pob_parity.rs`. Each expected value there is worked out by hand from the upstream formula, which is cited in the test, so a failure means a real divergence from PoB. Covered so far:
+
+- Base life/mana per level, attribute bonuses, base evasion, and PoB's rounding of final values
+- Campaign quest rewards (`quests.rs`): fixed rewards on by default, choose-one rewards from the build's Config, as in PoB2's Config tab
+- Elemental resistance penalty from Config (default −60%, independent of level)
+- Enemy level/accuracy (`monsterAccuracyTable`, Pinnacle bosses at level 82), evade chance, and deflect chance
+
+Not yet verified against PoB: offence/DPS, armour vs. hit size in EHP and max hit, reservation, and most item/passive mod wording beyond what the tests touch.
+
 ## Discord Bot Features
 
 - **Auto-Embed Build Cards**: Automatically detects `pobb.in`, `maxroll.gg/poe2/pob/`, `poe.ninja/poe2/pob/`, `poe2db.tw/pob/`, `pastebin.com`, and `rentry.co` links in chat and replies with a clean card showing Pinnacle Boss DPS, True EHP, Max Hit, Resistances (+ overcap), Spirit/Aura breakdown, and Audit Score.

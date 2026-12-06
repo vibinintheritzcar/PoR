@@ -685,8 +685,12 @@ fn parse_core_mod(text: &str, source: &str, p: &Patterns) -> Vec<Modifier> {
                 "maximum mana" | "mana" => &["Mana"],
                 "maximum energy shield" | "energy shield" => &["EnergyShield"],
                 "spirit" => &["Spirit"],
-                "armour" => &["Armour"],
-                "evasion rating" | "evasion" => &["Evasion"],
+                "armour" | "global armour" => &["Armour"],
+                "evasion rating" | "evasion" | "global evasion rating" => &["Evasion"],
+                "global energy shield" => &["EnergyShield"],
+                "armour, evasion and energy shield" | "global armour, evasion and energy shield" => {
+                    &["Armour", "Evasion", "EnergyShield"]
+                }
                 "deflection rating" => &["DeflectionRating"],
                 "armour and evasion" | "armour and evasion rating" => &["Armour", "Evasion"],
                 "evasion and energy shield" | "evasion rating and energy shield" => {

@@ -6,6 +6,7 @@ pub mod gear;
 pub mod mod_db;
 pub mod mod_parser;
 pub mod offence;
+pub mod quests;
 pub mod sim;
 pub mod tree_solver;
 

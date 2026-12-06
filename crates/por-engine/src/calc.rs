@@ -73,6 +73,9 @@ impl<'a> BuildEngine<'a> {
             TreeAnalysis::default()
         };
 
+        // Campaign quest rewards (PoB2 Config tab: fixed rewards default on).
+        db.add_all(crate::quests::quest_reward_mods(doc.active_config()));
+
         // 2. Equipped Items (local armour/evasion/ES/block/spirit + base fallback + all mod lines)
         for (slot, &item_id) in doc.active_slots() {
             if slot.contains("Swap") {
@@ -185,7 +188,15 @@ impl<'a> BuildEngine<'a> {
                 _ => None,
             })
             .unwrap_or(BossPreset::Pinnacle);
-        let enemy = enemy_preset.profile();
+        let mut enemy = enemy_preset.profile();
+        // Enemy level & accuracy exactly as PoB2 derives them (monsterAccuracyTable).
+        let configured_level = match doc.active_config().get("enemyLevel") {
+            Some(ConfigValue::Number(n)) if *n > 0.0 => Some(*n as u32),
+            Some(ConfigValue::String(s)) => s.trim().parse::<u32>().ok(),
+            _ => None,
+        };
+        enemy.level = enemy_preset.pob_enemy_level(doc.build.level, configured_level);
+        enemy.enemy_accuracy = por_data::monster_accuracy(enemy.level);
 
         // 6. Calculate Defences (populates Str/Dex/Int/Life/Mana/ES/Spirit into `ctx`!)
         let defence = compute_defences(doc, self.data, &db, &mut ctx, &enemy);

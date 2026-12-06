@@ -1,5 +1,5 @@
 use por_data::{EnemyProfile, GameData};
-use por_pob::BuildDocument;
+use por_pob::{BuildDocument, ConfigValue};
 use serde::{Deserialize, Serialize};
 
 use crate::mod_db::{CalcContext, ModDB};
@@ -91,35 +91,27 @@ pub fn compute_defences(
     let level = doc.build.level.max(1) as f64;
 
     // 1. Attributes (populate into `ctx` for downstream PerStat scaling like HoWA / Archmage!)
-    let strength = db.calc_stat_ctx(&["Str"], class_info.base_str, ctx).floor();
-    let dexterity = db.calc_stat_ctx(&["Dex"], class_info.base_dex, ctx).floor();
-    let intelligence = db.calc_stat_ctx(&["Int"], class_info.base_int, ctx).floor();
+    let strength = db.calc_stat_ctx(&["Str"], class_info.base_str, ctx).pob_round();
+    let dexterity = db.calc_stat_ctx(&["Dex"], class_info.base_dex, ctx).pob_round();
+    let intelligence = db.calc_stat_ctx(&["Int"], class_info.base_int, ctx).pob_round();
     ctx.set_stat("Str", strength);
     ctx.set_stat("Dex", dexterity);
     ctx.set_stat("Int", intelligence);
 
-    // 2. PoE2 core resource formulas:
-    // Life: 28 + 12 * level + 2 * Str
-    // Mana: 34 + 4 * level + 2 * Int
-    // Spirit: 100 base from campaign bosses (Acts 1-6) when level >= 60
-    let base_life = 28.0 + 12.0 * level + 2.0 * strength;
-    let base_mana = 34.0 + 4.0 * level + 2.0 * intelligence;
-    let base_spirit = if level >= 60.0 {
-        100.0
-    } else if level >= 35.0 {
-        60.0
-    } else if level >= 12.0 {
-        30.0
-    } else {
-        0.0
-    };
+    // 2. PoE2 core resource formulas (PoB2 `CalcSetup.lua` / `CalcPerform.lua`):
+    // Life: 12 * level + 16 + 2 * Str
+    // Mana: 4 * level + 30 + 2 * Int
+    // Spirit: 0 base; campaign Spirit comes from quest rewards (see `quests.rs`).
+    let base_life = 12.0 * level + 16.0 + 2.0 * strength;
+    let base_mana = 4.0 * level + 30.0 + 2.0 * intelligence;
+    let base_spirit = 0.0;
 
     let eldritch_battery = db.flag_ctx("EldritchBattery", ctx);
     let blood_magic = db.flag_ctx("BloodMagic", ctx);
     let iron_reflexes = db.flag_ctx("IronReflexes", ctx);
 
-    let life = db.calc_stat_ctx(&["Life"], base_life, ctx).floor();
-    let raw_es = db.calc_stat_ctx(&["EnergyShield"], 0.0, ctx).floor();
+    let life = db.calc_stat_ctx(&["Life"], base_life, ctx).pob_round();
+    let raw_es = db.calc_stat_ctx(&["EnergyShield"], 0.0, ctx).pob_round();
     let (energy_shield, eb_mana_bonus) = if eldritch_battery {
         (0.0, raw_es)
     } else {
@@ -128,9 +120,9 @@ pub fn compute_defences(
     let mana = if blood_magic {
         0.0
     } else {
-        (db.calc_stat_ctx(&["Mana"], base_mana, ctx) + eb_mana_bonus).floor()
+        (db.calc_stat_ctx(&["Mana"], base_mana, ctx) + eb_mana_bonus).pob_round()
     };
-    let spirit_total = db.calc_stat_ctx(&["Spirit"], base_spirit, ctx).floor();
+    let spirit_total = db.calc_stat_ctx(&["Spirit"], base_spirit, ctx).pob_round();
 
     ctx.set_stat("Life", life);
     ctx.set_stat("EnergyShield", energy_shield);
@@ -203,14 +195,9 @@ pub fn compute_defences(
     }
     let spirit_unreserved = spirit_total - spirit_reserved;
 
-    // 4. Resistances (PoE2 endgame campaign penalty: -60% Ele at level >= 60, -30% at 35..60)
-    let ele_penalty = if level >= 60.0 {
-        -60.0
-    } else if level >= 35.0 {
-        -30.0
-    } else {
-        0.0
-    };
+    // 4. Resistances. PoB2 applies the Config tab "Elemental Resistance penalty"
+    // (`resistancePenalty`, default Endgame -60%) regardless of character level.
+    let ele_penalty = resistance_penalty(doc);
 
     let chaos_immune = db.flag_ctx("ChaosInoculation", ctx);
     let calc_res = |key: &str, max_key: &str, penalty: f64| -> (f64, f64, f64) {
@@ -248,12 +235,13 @@ pub fn compute_defences(
     };
 
     // 5. Armour, Evasion (Iron Reflexes converts Evasion -> Armour), Deflection Rating, Block
-    let raw_evasion = db.calc_stat_ctx(&["Evasion"], 0.0, ctx).floor();
+    // Every character has 7 base Evasion Rating (`base_evasion_rating`).
+    let raw_evasion = db.calc_stat_ctx(&["Evasion"], BASE_EVASION_RATING, ctx).pob_round();
     let (armour, evasion) = if iron_reflexes {
-        let combined = db.calc_stat_ctx(&["Armour"], raw_evasion, ctx).floor();
+        let combined = db.calc_stat_ctx(&["Armour"], raw_evasion, ctx).pob_round();
         (combined, 0.0)
     } else {
-        (db.calc_stat_ctx(&["Armour"], 0.0, ctx).floor(), raw_evasion)
+        (db.calc_stat_ctx(&["Armour"], 0.0, ctx).pob_round(), raw_evasion)
     };
 
     let deflection_base = db.sum_base_ctx(&["DeflectionRating"], ctx)
@@ -296,13 +284,8 @@ pub fn compute_defences(
     let total_pdr_std = (armour_dr_std + flat_pdr).min(0.90);
 
     // Evasion chance against enemy accuracy
-    let evade_chance = if evasion > 0.0 {
-        let denom = enemy.enemy_accuracy + (evasion / 4.0).powf(0.9);
-        let hit_chance = (enemy.enemy_accuracy / denom).clamp(0.05, 0.95);
-        ((1.0 - hit_chance) * 100.0).clamp(0.0, 95.0)
-    } else {
-        0.0
-    };
+    let evade_chance = (100.0 - monster_hit_chance(evasion, enemy.enemy_accuracy))
+        .clamp(0.0, EVADE_CHANCE_CAP);
 
     // 6. Regen, Recoup, Movement Speed
     let life_regen_base = db.sum_base_ctx(&["LifeRegen"], ctx)
@@ -404,12 +387,8 @@ pub fn compute_defences(
         + 0.10 * chaos_mult;
 
     // Deflection reduces hit damage by 40% when triggered (`deflection / (deflection + enemy_acc)`)
-    let deflect_chance = if deflection_rating > 0.0 {
-        (deflection_rating / (deflection_rating + enemy.enemy_accuracy * 1.5)).clamp(0.0, 0.75)
-    } else {
-        0.0
-    };
-    let deflect_mult = 1.0 - deflect_chance * 0.40;
+    let deflect_chance = deflect_chance(deflection_rating, enemy.enemy_accuracy) / 100.0;
+    let deflect_mult = 1.0 - deflect_chance * DEFLECT_EFFECT;
 
     let evade_coverage = if db.flag_ctx("Acrobatics", ctx) {
         1.0
@@ -509,4 +488,56 @@ fn solve_phys_max_hit(
         }
     }
     0.5 * (lo + hi)
+}
+
+/// `characterConstants["base_evasion_rating"]` in PoB2 `Data/Misc.lua`.
+pub const BASE_EVASION_RATING: f64 = 7.0;
+
+/// Default PoB2 elemental resistance penalty (Endgame).
+pub const DEFAULT_RESISTANCE_PENALTY: f64 = -60.0;
+
+/// Elemental resistance penalty from the build's Config tab, as PoB2 reads it.
+pub fn resistance_penalty(doc: &BuildDocument) -> f64 {
+    match doc.active_config().get("resistancePenalty") {
+        Some(ConfigValue::Number(n)) => *n,
+        Some(ConfigValue::String(s)) => s.trim().parse().unwrap_or(DEFAULT_RESISTANCE_PENALTY),
+        _ => DEFAULT_RESISTANCE_PENALTY,
+    }
+}
+
+/// PoB's `round()` (`m_floor(x + 0.5)`), used for attributes and final pool/defence values.
+trait PobRound {
+    fn pob_round(self) -> f64;
+}
+
+impl PobRound for f64 {
+    fn pob_round(self) -> f64 {
+        (self + 0.5).floor()
+    }
+}
+
+/// `DefaultMaxEvadeChancePercent` (PoB2 `Data/Misc.lua`).
+pub const EVADE_CHANCE_CAP: f64 = 95.0;
+/// `data.misc.DeflectionChanceCap` (PoB2 `Modules/Data.lua`).
+pub const DEFLECTION_CHANCE_CAP: f64 = 95.0;
+/// `BasePercentDamageDeflected` / 100: share of a deflected hit's damage prevented.
+pub const DEFLECT_EFFECT: f64 = 0.40;
+
+/// Percent chance for a monster hit to land (PoB2 `calcs.monsterHitChance`).
+pub fn monster_hit_chance(evasion: f64, accuracy: f64) -> f64 {
+    if accuracy < 0.0 {
+        return 5.0;
+    }
+    let denom = evasion + 4.0 * accuracy;
+    let raw = if denom > 0.0 { (1.0 - 0.95 * evasion / denom) * 100.0 } else { 100.0 };
+    raw.pob_round().clamp(5.0, 100.0)
+}
+
+/// Percent chance to deflect a hit (PoB2 `calcs.deflectChance`).
+pub fn deflect_chance(deflection: f64, accuracy: f64) -> f64 {
+    if deflection < 1.0 {
+        return 0.0;
+    }
+    let not_deflect = accuracy / (accuracy + deflection * 0.12) * 150.0 - 50.0;
+    (100.0 - not_deflect.pob_round()).clamp(0.0, DEFLECTION_CHANCE_CAP)
 }

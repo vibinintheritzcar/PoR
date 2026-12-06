@@ -15,7 +15,10 @@ pub use art::{
     REPOE_POE2_BASE_URL,
 };
 pub use bases::{ArmourBaseStats, BaseItem, BaseItemDatabase, BaseItemRequirements, WeaponBaseStats};
-pub use bosses::{BossPreset, EnemyProfile};
+pub use bosses::{
+    BossPreset, EnemyProfile, MAX_ENEMY_LEVEL, MONSTER_ACCURACY_TABLE, PINNACLE_ENEMY_LEVEL,
+    monster_accuracy,
+};
 pub use compiler::{CompileReport, compile_pob2_upstream};
 pub use skills::{DamageType, SkillDatabase, SkillDefinition, SkillLevelData, SupportDefinition};
 pub use sync::{SyncConfig, SyncReport, build_art_index, sync_upstream_data};

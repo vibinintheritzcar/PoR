@@ -1,3 +1,4 @@
+pub mod art;
 pub mod bases;
 pub mod bosses;
 pub mod compiler;
@@ -9,11 +10,15 @@ pub mod tree;
 use std::path::Path;
 use thiserror::Error;
 
+pub use art::{
+    ArtEntry, ArtIndex, ArtRef, ArtSource, ImageCache, ImageFormat, ItemArtQuery,
+    REPOE_POE2_BASE_URL,
+};
 pub use bases::{ArmourBaseStats, BaseItem, BaseItemDatabase, BaseItemRequirements, WeaponBaseStats};
 pub use bosses::{BossPreset, EnemyProfile};
 pub use compiler::{CompileReport, compile_pob2_upstream};
 pub use skills::{DamageType, SkillDatabase, SkillDefinition, SkillLevelData, SupportDefinition};
-pub use sync::{SyncConfig, SyncReport, sync_upstream_data};
+pub use sync::{SyncConfig, SyncReport, build_art_index, sync_upstream_data};
 pub use tree::{ClassInfo, PassiveNode, PassiveTree};
 
 #[derive(Debug, Error)]
@@ -32,6 +37,8 @@ pub struct GameData {
     pub tree: PassiveTree,
     pub skills: SkillDatabase,
     pub bases: BaseItemDatabase,
+    /// Item / unique / gem image index (RePoE).
+    pub art: ArtIndex,
 }
 
 impl GameData {
@@ -93,10 +100,30 @@ impl GameData {
             BaseItemDatabase::builtin_poe2()
         };
 
+        let art_path = cache_dir.join("item_art.json");
+        let art = match art_path.exists().then(|| ArtIndex::load_json(&art_path)) {
+            Some(Ok(a)) if !a.is_empty() => {
+                tracing::info!(
+                    bases = a.bases.len(),
+                    uniques = a.uniques.len(),
+                    gems = a.gems.len(),
+                    version = %a.version,
+                    "Loaded synced RePoE item art index"
+                );
+                a
+            }
+            Some(Err(err)) => {
+                tracing::warn!(%err, "Failed to load item_art.json; using built-in item art snapshot");
+                ArtIndex::builtin()
+            }
+            _ => ArtIndex::builtin(),
+        };
+
         Self {
             tree,
             skills,
             bases,
+            art,
         }
     }
 
@@ -106,6 +133,7 @@ impl GameData {
             tree: PassiveTree::builtin_poe2(),
             skills: SkillDatabase::builtin_poe2(),
             bases: BaseItemDatabase::builtin_poe2(),
+            art: ArtIndex::builtin(),
         }
     }
 }

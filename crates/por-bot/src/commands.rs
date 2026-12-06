@@ -4,25 +4,36 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use poise::CreateReply;
 use poise::serenity_prelude::{ButtonStyle, CreateActionRow, CreateButton};
-use por_data::GameData;
-use por_engine::{BuildEngine, audit_build_with_data, compare_builds, simulate_item_upgrade};
-use por_pob::{BuildDocument, load_build};
+use por_data::{ArtRef, GameData, ImageFormat, REPOE_POE2_BASE_URL};
+use por_engine::{
+    BuildEngine, audit_build_with_data, compare_builds, equipped_gear, hero_item, item_art,
+    simulate_item_upgrade,
+};
+use por_pob::{BuildDocument, load_build, parse_item_text};
 use tokio::sync::RwLock;
 
-use crate::embeds::{audit_embed, build_card_embed, compare_embed, sim_embed};
+use crate::embeds::{art_embed, audit_embed, build_card_embed, compare_embed, sim_embed};
 
 const MAX_CACHED_BUILDS: usize = 256;
 
 pub struct BotState {
     pub data: Arc<GameData>,
+    /// Base URL for item images (RePoE by default; set `POR_IMAGE_BASE_URL` to use a
+    /// mirror such as `por-web`'s `https://your-host/img`).
+    pub image_base_url: String,
     cache: RwLock<HashMap<u64, Arc<BuildDocument>>>,
     next_id: AtomicU64,
 }
 
 impl BotState {
     pub fn new(data: Arc<GameData>) -> Self {
+        let image_base_url = std::env::var("POR_IMAGE_BASE_URL")
+            .ok()
+            .filter(|s| !s.trim().is_empty())
+            .unwrap_or_else(|| REPOE_POE2_BASE_URL.to_string());
         Self {
             data,
+            image_base_url,
             cache: RwLock::new(HashMap::new()),
             next_id: AtomicU64::new(1),
         }
@@ -40,6 +51,24 @@ impl BotState {
         }
         map.insert(id, Arc::new(doc));
         id
+    }
+
+    /// Absolute PNG URL for an art reference (Discord renders PNG reliably).
+    pub fn art_url(&self, art: &ArtRef) -> String {
+        art.url(&self.image_base_url, ImageFormat::Png)
+    }
+
+    /// Thumbnail for a build card: the main-hand weapon (or best available item).
+    pub fn build_thumbnail(&self, doc: &BuildDocument) -> Option<String> {
+        let gear = equipped_gear(doc, &self.data);
+        hero_item(&gear)
+            .and_then(|g| g.item.art.as_ref())
+            .map(|a| self.art_url(a))
+    }
+
+    /// Thumbnail for a pasted Ctrl+C item.
+    pub fn item_text_thumbnail(&self, item_text: &str) -> Option<String> {
+        item_art(&self.data.art, &parse_item_text(item_text)).map(|a| self.art_url(&a))
     }
 
     pub async fn get_cached_build(&self, id: u64) -> Option<Arc<BuildDocument>> {
@@ -74,6 +103,7 @@ pub async fn build(
     let doc = load_build(&pob).await?;
     let report = BuildEngine::new(&ctx.data().data).evaluate(&doc);
     let audit = audit_build_with_data(&doc, &report, Some(&ctx.data().data));
+    let thumb = ctx.data().build_thumbnail(&doc);
     let cache_id = ctx.data().cache_build(doc).await;
     let source_url = if pob.starts_with("http") {
         Some(pob.as_str())
@@ -82,7 +112,12 @@ pub async fn build(
     };
     ctx.send(
         CreateReply::default()
-            .embed(build_card_embed(&report, &audit, source_url))
+            .embed(build_card_embed(
+                &report,
+                &audit,
+                source_url,
+                thumb.as_deref(),
+            ))
             .components(build_card_components(cache_id)),
     )
     .await?;
@@ -101,7 +136,8 @@ pub async fn sim(
     ctx.defer().await?;
     let doc = load_build(&pob).await?;
     let result = simulate_item_upgrade(&doc, &ctx.data().data, &item_text, slot.as_deref())?;
-    ctx.send(CreateReply::default().embed(sim_embed(&result)))
+    let thumb = ctx.data().item_text_thumbnail(&item_text);
+    ctx.send(CreateReply::default().embed(sim_embed(&result, thumb.as_deref())))
         .await?;
     Ok(())
 }
@@ -133,5 +169,51 @@ pub async fn audit(
     let audit = audit_build_with_data(&doc, &report, Some(&ctx.data().data));
     ctx.send(CreateReply::default().embed(audit_embed(&report, &audit)))
         .await?;
+    Ok(())
+}
+
+async fn autocomplete_item(ctx: Context<'_>, partial: &str) -> Vec<String> {
+    ctx.data()
+        .data
+        .art
+        .search(partial, 25)
+        .into_iter()
+        .map(|a| a.matched_name)
+        .collect()
+}
+
+/// Show the artwork for a unique, base type, or skill gem.
+#[poise::command(slash_command)]
+pub async fn item(
+    ctx: Context<'_>,
+    #[description = "Unique name, base type, or skill gem (e.g. Astramentis, Gold Ring, Fireball)"]
+    #[autocomplete = "autocomplete_item"]
+    name: String,
+) -> Result<(), BotError> {
+    let art = &ctx.data().data.art;
+    let found = art.resolve_name(&name).or_else(|| art.gem_icon(&name));
+    match found {
+        Some(a) => {
+            let url = ctx.data().art_url(&a);
+            let class = art
+                .uniques
+                .get(&a.matched_name.to_ascii_lowercase())
+                .filter(|_| a.source == por_data::ArtSource::Unique)
+                .or_else(|| art.bases.get(&a.matched_name.to_ascii_lowercase()))
+                .or_else(|| art.gems.get(&a.matched_name.to_ascii_lowercase()))
+                .map(|e| e.class.clone())
+                .unwrap_or_default();
+            ctx.send(CreateReply::default().embed(art_embed(&a, &class, &url)))
+                .await?;
+        }
+        None => {
+            ctx.send(
+                CreateReply::default()
+                    .content(format!("No item or gem art found for `{name}`."))
+                    .ephemeral(true),
+            )
+            .await?;
+        }
+    }
     Ok(())
 }

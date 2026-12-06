@@ -231,10 +231,13 @@ impl SkillDatabase {
                     .and_then(|b| b.get("display_name"))
                     .and_then(|n| n.as_str());
                 let Some(name) = display_name else { continue };
+                // Legacy RePoE `gems.json` used `is_support`; PoE2 `skill_gems.json` uses
+                // `gem_type: "active" | "support" | "spirit"`.
+                let gem_type = entry.get("gem_type").and_then(|v| v.as_str()).unwrap_or("");
                 let is_support = entry
                     .get("is_support")
                     .and_then(|v| v.as_bool())
-                    .unwrap_or(false);
+                    .unwrap_or(gem_type == "support");
                 let key = name.trim_end_matches(" Support").to_ascii_lowercase();
 
                 if is_support {
@@ -245,9 +248,10 @@ impl SkillDatabase {
                         ..Default::default()
                     });
                 } else {
-                    let tags: Vec<String> = entry
+                    let mut tags: Vec<String> = entry
                         .get("active_skill")
                         .and_then(|a| a.get("types"))
+                        .or_else(|| entry.get("tags"))
                         .and_then(|t| t.as_array())
                         .map(|arr| {
                             arr.iter()
@@ -255,6 +259,9 @@ impl SkillDatabase {
                                 .collect()
                         })
                         .unwrap_or_default();
+                    if gem_type == "spirit" {
+                        tags.push("persistent".to_string());
+                    }
 
                     let is_attack = tags.iter().any(|t| t.contains("attack"));
                     let is_spell = tags.iter().any(|t| t.contains("spell"));

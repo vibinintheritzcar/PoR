@@ -2,7 +2,10 @@ use std::fs;
 use std::path::PathBuf;
 
 use clap::{Parser, Subcommand};
-use por_data::{GameData, SyncConfig, compile_pob2_upstream, sync_upstream_data};
+use por_data::{
+    GameData, ImageCache, ImageFormat, SyncConfig, build_art_index, compile_pob2_upstream,
+    sync_upstream_data,
+};
 use por_engine::{BuildEngine, compare_builds, simulate_item_upgrade};
 use por_pob::load_build;
 
@@ -17,7 +20,7 @@ struct Cli {
     data_dir: PathBuf,
 
     /// Emit raw JSON output instead of formatted terminal summaries
-    #[arg(long)]
+    #[arg(long, global = true)]
     json: bool,
 
     #[command(subcommand)]
@@ -63,12 +66,73 @@ enum Commands {
         #[arg(long, default_value = "0_5")]
         tree_version: String,
     },
+    /// Item / unique / skill gem artwork from RePoE
+    Art {
+        #[command(subcommand)]
+        action: ArtCommand,
+    },
     /// Compile all Lua Skills & Bases from a local PathOfBuilding-PoE2 checkout into JSON snapshots
     CompileData {
         /// Path to local PathOfBuilding-PoE2 repository root
         #[arg(long, default_value = "data_cache/pob2-upstream")]
         pob2_dir: PathBuf,
     },
+}
+
+#[derive(Subcommand)]
+enum ArtCommand {
+    /// Resolve the image URL for an item (unique name, base type, or magic item name) or gem
+    Lookup {
+        /// Item / unique / gem name, e.g. "Astramentis", "Iron Ring", "Fireball"
+        name: String,
+        /// Base type, if the name is a rare's generated name
+        #[arg(long)]
+        base: Option<String>,
+        /// Image format
+        #[arg(long, value_enum, default_value = "png")]
+        format: CliImageFormat,
+    },
+    /// Search the art index by substring
+    Search {
+        query: String,
+        #[arg(long, default_value_t = 15)]
+        limit: usize,
+    },
+    /// Download images for every indexed item into a local cache (for self-hosting)
+    Prefetch {
+        /// Destination directory (defaults to <data-dir>/images)
+        #[arg(long)]
+        out: Option<PathBuf>,
+        #[arg(long, value_enum, default_value = "webp")]
+        format: CliImageFormat,
+        /// Only prefetch uniques (fast)
+        #[arg(long)]
+        uniques_only: bool,
+        /// Concurrent downloads
+        #[arg(long, default_value_t = 16)]
+        concurrency: usize,
+    },
+    /// Rebuild the art index from RePoE and write it to a file
+    /// (use `--out crates/por-data/data/item_art.json` to refresh the built-in snapshot)
+    Snapshot {
+        #[arg(long)]
+        out: PathBuf,
+    },
+}
+
+#[derive(Clone, Copy, clap::ValueEnum)]
+enum CliImageFormat {
+    Png,
+    Webp,
+}
+
+impl From<CliImageFormat> for ImageFormat {
+    fn from(f: CliImageFormat) -> Self {
+        match f {
+            CliImageFormat::Png => ImageFormat::Png,
+            CliImageFormat::Webp => ImageFormat::Webp,
+        }
+    }
 }
 
 #[tokio::main]
@@ -100,6 +164,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 cache_dir: cli.data_dir,
                 pob2_tree_version: tree_version,
                 fetch_repoe_gems: true,
+                fetch_item_art: true,
             };
             println!("Syncing PoE2 data into {}...", cfg.cache_dir.display());
             let report = sync_upstream_data(&cfg).await?;
@@ -115,7 +180,16 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                     report.repoe_gems_bytes as f64 / 1024.0
                 );
             }
+            if let Some(p) = report.item_art_path {
+                let (b, u, g) = report.item_art_counts;
+                println!(
+                    "Synced item art:     {} ({b} bases, {u} uniques, {g} gems; RePoE {})",
+                    p.display(),
+                    report.repoe_version.as_deref().unwrap_or("unknown version")
+                );
+            }
         }
+        Commands::Art { action } => run_art(action, &cli.data_dir, cli.json).await?,
         Commands::Inspect { build } => {
             let data = GameData::load_or_builtin(&cli.data_dir);
             let doc = load_build(&build).await?;
@@ -311,4 +385,133 @@ fn print_report(r: &por_engine::BuildReport) {
             );
         }
     }
+}
+
+async fn run_art(
+    action: ArtCommand,
+    data_dir: &std::path::Path,
+    json: bool,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let base_url = std::env::var("POR_IMAGE_BASE_URL")
+        .unwrap_or_else(|_| por_data::REPOE_POE2_BASE_URL.to_string());
+    match action {
+        ArtCommand::Lookup { name, base, format } => {
+            let data = GameData::load_or_builtin(data_dir);
+            let art = match &base {
+                Some(b) => data.art.resolve(por_data::ItemArtQuery {
+                    name: &name,
+                    base_type: b,
+                    is_unique: data.art.uniques.contains_key(&name.to_ascii_lowercase()),
+                }),
+                None => data
+                    .art
+                    .resolve_name(&name)
+                    .or_else(|| data.art.gem_icon(&name)),
+            };
+            match art {
+                Some(a) if json => println!("{}", serde_json::to_string_pretty(&a)?),
+                Some(a) => println!(
+                    "{} ({:?}, {}x{}): {}",
+                    a.matched_name,
+                    a.source,
+                    a.width,
+                    a.height,
+                    a.url(&base_url, format.into())
+                ),
+                None => {
+                    eprintln!("No art found for '{name}'");
+                    std::process::exit(1);
+                }
+            }
+        }
+        ArtCommand::Search { query, limit } => {
+            let data = GameData::load_or_builtin(data_dir);
+            let hits = data.art.search(&query, limit);
+            if json {
+                println!("{}", serde_json::to_string_pretty(&hits)?);
+            } else {
+                for a in hits {
+                    println!(
+                        "{:<8} {:<40} {}",
+                        format!("{:?}", a.source),
+                        a.matched_name,
+                        a.art
+                    );
+                }
+            }
+        }
+        ArtCommand::Prefetch {
+            out,
+            format,
+            uniques_only,
+            concurrency,
+        } => {
+            let data = GameData::load_or_builtin(data_dir);
+            let out = out.unwrap_or_else(|| data_dir.join("images"));
+            let cache = std::sync::Arc::new(ImageCache::new(&out)?);
+            let format: ImageFormat = format.into();
+            let mut entries: Vec<&por_data::ArtEntry> = data.art.uniques.values().collect();
+            if !uniques_only {
+                entries.extend(data.art.bases.values());
+                entries.extend(data.art.gems.values());
+            }
+            let mut paths: Vec<String> = entries
+                .iter()
+                .map(|e| format!("{}.{}", e.art, format.extension()))
+                .collect();
+            paths.sort();
+            paths.dedup();
+            println!(
+                "Prefetching {} images into {}...",
+                paths.len(),
+                out.display()
+            );
+            let sem = std::sync::Arc::new(tokio::sync::Semaphore::new(concurrency.max(1)));
+            let mut tasks = tokio::task::JoinSet::new();
+            for p in paths {
+                let cache = cache.clone();
+                let permit = sem.clone().acquire_owned().await?;
+                tasks.spawn(async move {
+                    let r = cache.get(&p).await;
+                    drop(permit);
+                    (p, r)
+                });
+            }
+            let (mut ok, mut missing, mut failed) = (0usize, 0usize, 0usize);
+            while let Some(res) = tasks.join_next().await {
+                match res? {
+                    (_, Ok(Some(_))) => ok += 1,
+                    (p, Ok(None)) => {
+                        missing += 1;
+                        tracing::warn!(path = %p, "not hosted upstream");
+                    }
+                    (p, Err(err)) => {
+                        failed += 1;
+                        tracing::warn!(path = %p, %err, "download failed");
+                    }
+                }
+            }
+            println!("Done: {ok} cached, {missing} missing upstream, {failed} failed.");
+        }
+        ArtCommand::Snapshot { out } => {
+            let client = reqwest_client()?;
+            let index = build_art_index(&client, None).await?;
+            index.save_json(&out)?;
+            println!(
+                "Wrote {} ({} bases, {} uniques, {} gems; RePoE {})",
+                out.display(),
+                index.bases.len(),
+                index.uniques.len(),
+                index.gems.len(),
+                index.version
+            );
+        }
+    }
+    Ok(())
+}
+
+fn reqwest_client() -> Result<reqwest::Client, reqwest::Error> {
+    reqwest::Client::builder()
+        .user_agent("PoR/0.1 (Path of Rust PoE2 Data Sync)")
+        .build()
 }

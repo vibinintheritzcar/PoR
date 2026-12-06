@@ -49,6 +49,7 @@ async fn main() -> Result<(), BotError> {
                 commands::sim(),
                 commands::compare(),
                 commands::audit(),
+                commands::item(),
             ],
             event_handler: |ctx, event, _framework, state| {
                 Box::pin(handle_event(ctx, event, state))
@@ -103,8 +104,14 @@ async fn handle_event(
                     Ok(doc) => {
                         let report = BuildEngine::new(&state.data).evaluate(&doc);
                         let audit = audit_build_with_data(&doc, &report, Some(&state.data));
+                        let thumb = state.build_thumbnail(&doc);
                         let cache_id = state.cache_build(doc).await;
-                        let embed = build_card_embed(&report, &audit, Some(&link.original_url));
+                        let embed = build_card_embed(
+                            &report,
+                            &audit,
+                            Some(&link.original_url),
+                            thumb.as_deref(),
+                        );
                         let reply = CreateMessage::new()
                             .reference_message(new_message)
                             .embed(embed)
@@ -201,7 +208,10 @@ async fn handle_event(
                                 slot_override.as_deref(),
                             ) {
                                 Ok(sim) => CreateInteractionResponse::Message(
-                                    CreateInteractionResponseMessage::new().embed(sim_embed(&sim)),
+                                    CreateInteractionResponseMessage::new().embed(sim_embed(
+                                        &sim,
+                                        state.item_text_thumbnail(&item_text).as_deref(),
+                                    )),
                                 ),
                                 Err(err) => CreateInteractionResponse::Message(
                                     CreateInteractionResponseMessage::new()

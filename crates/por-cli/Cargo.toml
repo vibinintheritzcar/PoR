@@ -13,6 +13,7 @@ clap.workspace = true
 por-data = { path = "../por-data" }
 por-engine = { path = "../por-engine" }
 por-pob = { path = "../por-pob" }
+reqwest.workspace = true
 serde_json.workspace = true
 tokio.workspace = true
 tracing.workspace = true

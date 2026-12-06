@@ -1,4 +1,5 @@
 use poise::serenity_prelude::{Color, CreateEmbed, CreateEmbedFooter};
+use por_data::{ArtRef, ArtSource};
 use por_engine::{
     AuditReport, AuditSeverity, BuildComparison, BuildReport, SimResult, StatDelta,
 };
@@ -40,6 +41,7 @@ pub fn build_card_embed(
     report: &BuildReport,
     audit: &AuditReport,
     source_url: Option<&str>,
+    thumbnail_url: Option<&str>,
 ) -> CreateEmbed {
     let d = &report.defence;
     let o = &report.offence;
@@ -163,6 +165,7 @@ pub fn build_card_embed(
     if let Some(url) = source_url {
         embed = embed.url(url);
     }
+    embed = with_thumbnail(embed, thumbnail_url);
 
     let criticals = audit
         .findings
@@ -176,7 +179,7 @@ pub fn build_card_embed(
 }
 
 /// Build the `/sim` item upgrade delta Discord embed.
-pub fn sim_embed(sim: &SimResult) -> CreateEmbed {
+pub fn sim_embed(sim: &SimResult, thumbnail_url: Option<&str>) -> CreateEmbed {
     let color = if sim.pinnacle_dps_delta.diff > 0.0 && sim.ehp_delta.diff >= 0.0 {
         Color::DARK_GREEN
     } else if sim.pinnacle_dps_delta.diff < 0.0 && sim.ehp_delta.diff < 0.0 {
@@ -185,7 +188,7 @@ pub fn sim_embed(sim: &SimResult) -> CreateEmbed {
         Color::BLURPLE
     };
 
-    CreateEmbed::new()
+    let embed = CreateEmbed::new()
         .title(format!("🧪 Item Sim — [{}]", sim.slot))
         .description(format!(
             "**Replaced:** `{}`\n**With:** `{}`",
@@ -213,7 +216,37 @@ pub fn sim_embed(sim: &SimResult) -> CreateEmbed {
             ),
             false,
         )
-        .footer(CreateEmbedFooter::new("PoR Rust Engine • /sim"))
+        .footer(CreateEmbedFooter::new("PoR Rust Engine • /sim"));
+    with_thumbnail(embed, thumbnail_url)
+}
+
+fn with_thumbnail(embed: CreateEmbed, url: Option<&str>) -> CreateEmbed {
+    match url {
+        Some(u) => embed.thumbnail(u),
+        None => embed,
+    }
+}
+
+/// `/item` artwork card.
+pub fn art_embed(art: &ArtRef, item_class: &str, image_url: &str) -> CreateEmbed {
+    let (kind, color) = match art.source {
+        ArtSource::Unique => ("Unique", Color::from_rgb(175, 96, 37)),
+        ArtSource::Base => ("Base Type", Color::from_rgb(200, 200, 200)),
+        ArtSource::Gem => ("Skill Gem", Color::from_rgb(27, 162, 155)),
+    };
+    let mut desc = format!("**{kind}**");
+    if !item_class.is_empty() {
+        desc.push_str(&format!(" • {item_class}"));
+    }
+    if art.source != ArtSource::Gem {
+        desc.push_str(&format!(" • {}×{} cells", art.width, art.height));
+    }
+    CreateEmbed::new()
+        .title(&art.matched_name)
+        .description(desc)
+        .image(image_url)
+        .color(color)
+        .footer(CreateEmbedFooter::new("Art via RePoE • PoR"))
 }
 
 /// Build the `/compare` side-by-side diff Discord embed.

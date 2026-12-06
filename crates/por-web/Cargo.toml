@@ -1,0 +1,23 @@
+[package]
+name = "por-web"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "por-web"
+path = "src/main.rs"
+
+[dependencies]
+axum = "0.8"
+por-data = { path = "../por-data" }
+por-engine = { path = "../por-engine" }
+por-pob = { path = "../por-pob" }
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+
+[dev-dependencies]
+tower = { version = "0.5", features = ["util"] }

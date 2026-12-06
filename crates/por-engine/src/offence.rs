@@ -270,9 +270,9 @@ fn evaluate_skill_group(
         let mut used_exact = false;
         if let Some(ld) = level_data {
             let mut sum = 0.0;
-            for i in 0..5 {
-                let avg = (ld.spell_min[i] + ld.spell_max[i]) * 0.5;
-                flat[i] += avg;
+            for (f, (lo, hi)) in flat.iter_mut().zip(ld.spell_min.iter().zip(&ld.spell_max)) {
+                let avg = (lo + hi) * 0.5;
+                *f += avg;
                 sum += avg;
             }
             if sum > 0.0 {

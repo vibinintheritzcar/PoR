@@ -1,0 +1,100 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<PathOfBuilding2>
+    <Build level="95" className="Ranger" ascendClassName="Deadeye" mainSocketGroup="1"/>
+    <Tree activeSpec="1">
+        <Spec title="Endgame" treeVersion="0_5" classId="1" ascendClassId="1" nodes="2,100,102,110,111,122,200">
+            <Sockets>
+                <Socket nodeId="200" itemId="3"/>
+            </Sockets>
+        </Spec>
+    </Tree>
+    <Skills activeSkillSet="1">
+        <SkillSet id="1">
+            <Skill enabled="true" includeInFullDPS="true" mainActiveSkill="1" label="Main">
+                <Gem nameSpec="Lightning Arrow" skillId="LightningArrowPlayer" level="20" quality="20" enabled="true"/>
+                <Gem nameSpec="Martial Tempo" skillId="SupportMartialTempo" level="20" quality="0" enabled="true"/>
+                <Gem nameSpec="Primal Armament" skillId="SupportPrimalArmament" level="20" quality="0" enabled="true"/>
+                <Gem nameSpec="Lightning Infusion" skillId="SupportLightningInfusion" level="20" quality="0" enabled="true"/>
+            </Skill>
+            <Skill enabled="true" label="Herald">
+                <Gem nameSpec="Herald of Thunder" skillId="HeraldOfThunder" level="20" enabled="true"/>
+            </Skill>
+            <Skill enabled="true" label="Wind">
+                <Gem nameSpec="Wind Dancer" skillId="WindDancer" level="20" enabled="true"/>
+            </Skill>
+        </SkillSet>
+    </Skills>
+    <Items activeItemSet="1">
+        <Item id="1">
+Rarity: RARE
+Mirror Bow
+Dualstring Bow
+Physical Damage: 210-390
+Elemental Damage: 60-120
+Attacks per Second: 1.58
+Critical Hit Chance: 8.50%
+Implicits: 0
++4 to Level of all Projectile Skills
+        </Item>
+        <Item id="2">
+Rarity: RARE
+Endgame Chest
+Sleek Jacket
+Evasion Rating: 1450
+Energy Shield: 320
+Implicits: 0
++140 to maximum Life
++60 to Spirit
++45% to all Elemental Resistances
++42% to Fire Resistance
++42% to Cold Resistance
++42% to Lightning Resistance
++65% to Chaos Resistance
+        </Item>
+        <Item id="3">
+Rarity: RARE
+Cobalt Jewel
+Emerald
+Implicits: 1
+Corrupted Blood cannot be inflicted on you
+Cannot be Frozen
++15% increased Attack Speed
+        </Item>
+        <Item id="4">
+Rarity: MAGIC
+Thawing Charm
+Thawing Charm
+Implicits: 0
+        </Item>
+        <Item id="5">
+Rarity: RARE
+Prismatic Band
+Prismatic Ring
+Implicits: 1
++15% to all Elemental Resistances
++35% to all Elemental Resistances
++120 to maximum Life
+        </Item>
+        <Item id="6">
+Rarity: UNIQUE
+Astramentis
+Stellar Amulet
+Implicits: 1
++12 to all Attributes
++100 to all Attributes
+-4 Physical Damage taken from Attack Hits
+        </Item>
+        <ItemSet id="1">
+            <Slot name="Weapon 1" itemId="1"/>
+            <Slot name="Body Armour" itemId="2"/>
+            <Slot name="Charm 1" itemId="4"/>
+            <Slot name="Ring 1" itemId="5"/>
+            <Slot name="Amulet" itemId="6"/>
+        </ItemSet>
+    </Items>
+    <Config activeConfigSet="1">
+        <ConfigSet id="1">
+            <Input name="enemyIsBoss" string="Pinnacle"/>
+        </ConfigSet>
+    </Config>
+</PathOfBuilding2>

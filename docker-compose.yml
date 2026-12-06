@@ -8,3 +8,16 @@ services:
       POR_DATA_DIR: /app/data_cache
     volumes:
       - ./data_cache:/app/data_cache
+
+  por-web:
+    build: .
+    command: ["por-web"]
+    restart: unless-stopped
+    environment:
+      POR_DATA_DIR: /app/data_cache
+      POR_WEB_ADDR: 0.0.0.0:8080
+      RUST_LOG: por_web=info,por_data=info
+    ports:
+      - "8080:8080"
+    volumes:
+      - ./data_cache:/app/data_cache
